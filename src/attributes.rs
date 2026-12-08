@@ -95,10 +95,23 @@ impl LoadedAttributeTable {
     }
 }
 
+/// Splits one line on tabs and reads each cell with [`read_tsv_cell`].
 fn split_tsv_line(line: &str) -> Vec<String> {
     line.split('\t')
-        .map(|s| s.trim_end_matches('\r').to_string())
+        .map(|cell| read_tsv_cell(cell.trim_end_matches('\r')))
         .collect()
+}
+
+/// Reads one cell. A cell enclosed in quotation marks with every inner mark doubled, the form a CSV writer gives a value that holds a quotation mark, yields that value. Any other cell is taken as written.
+fn read_tsv_cell(cell: &str) -> String {
+    if let Some(inner) = cell
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        && inner.split("\"\"").all(|part| !part.contains('"'))
+    {
+        return inner.replace("\"\"", "\"");
+    }
+    cell.to_string()
 }
 
 #[cfg(test)]
@@ -118,6 +131,30 @@ mod tests {
         assert_eq!(
             table.rows[1],
             vec!["3".to_string(), "4".to_string(), "5".to_string()]
+        );
+    }
+
+    #[test]
+    fn reads_cells_enclosed_in_quotation_marks() {
+        let input = "query_export_key\thit_raw_name\n1\t\"\"\"withania\"\n2\t\"inner \"\" mark\"\n3\tplain\n";
+        let table = AttributeTable::parse_tsv(input).expect("tsv should parse");
+        assert_eq!(table.rows[0][1], "\"withania");
+        assert_eq!(table.rows[1][1], "inner \" mark");
+        assert_eq!(table.rows[2][1], "plain");
+    }
+
+    #[test]
+    fn keeps_cells_with_unpaired_quotation_marks_as_written() {
+        let input =
+            "id\tname\tformula\n1\t\"withania\tC28H38O6\n2\tinner \" mark\tCH4\n3\t\"a\"b\"\t\"\n";
+        let table = AttributeTable::parse_tsv(input).expect("tsv should parse");
+        assert_eq!(
+            table.rows,
+            vec![
+                vec!["1", "\"withania", "C28H38O6"],
+                vec!["2", "inner \" mark", "CH4"],
+                vec!["3", "\"a\"b\"", "\""],
+            ]
         );
     }
 
