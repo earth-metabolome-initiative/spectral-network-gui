@@ -3796,6 +3796,7 @@ dependencies = [
  "toml",
  "urlencoding",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 
