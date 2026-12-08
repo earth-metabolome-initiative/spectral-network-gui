@@ -5929,6 +5929,28 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    struct TemporaryDirectory(std::path::PathBuf);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    impl Drop for TemporaryDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Creates an empty directory that is removed when the returned value is dropped.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn temporary_directory() -> TemporaryDirectory {
+        let directory = TemporaryDirectory(std::env::temp_dir().join(format!(
+            "spectral-gui-result-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        )));
+        std::fs::create_dir(&directory.0).unwrap();
+        directory
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn result_directory_loads_ranked_hits_grouped_means_pies_and_preserves_peaks() {
         use spectral_matcher::{
@@ -5937,18 +5959,7 @@ mod tests {
             build_network_artifact, run_search_request,
         };
 
-        struct TemporaryDirectory(std::path::PathBuf);
-        impl Drop for TemporaryDirectory {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let directory = TemporaryDirectory(std::env::temp_dir().join(format!(
-            "spectral-gui-result-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        )));
-        std::fs::create_dir(&directory.0).unwrap();
+        let directory = temporary_directory();
         let query = "BEGIN IONS\nTITLE=query one\nFEATURE_ID=first\nPEPMASS=150\n100 10\n101 20\n102 30\n103 40\n104 50\nEND IONS\nBEGIN IONS\nTITLE=query two\nFEATURE_ID=second\nPEPMASS=150\n100 10\n101 20\n102 30\n103 40\n104 50\nEND IONS\nBEGIN IONS\nTITLE=no library match\nFEATURE_ID=third\nPEPMASS=300\n100 10\n101 20\n102 30\n103 40\n104 50\nEND IONS\n";
         let library = "BEGIN IONS\nTITLE=Compound A\nFEATURE_ID=a\nSMILES=CCO\nPEPMASS=150\n100 10\n101 20\n102 30\n103 40\n104 50\nEND IONS\nBEGIN IONS\nTITLE=Compound B\nFEATURE_ID=b\nSMILES=CCN\nPEPMASS=150\n100 10\n101 20\n102 30\n103 40\n104 50\nEND IONS\n";
         let compute = ComputeParams {
@@ -6335,5 +6346,90 @@ mod tests {
         );
         assert!(app.network.is_none());
         assert!(app.search_results.is_none());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn result_directory_keeps_the_hit_row_of_a_query_key_holding_a_quotation_mark() {
+        use spectral_matcher::{
+            ComputeParams, LibrarySearchParams, NetworkBuildParams, NetworkRequest, ParseConfig,
+            SearchQueryKey as MatcherQueryKey, SearchRequest, SimilarityMetric,
+            build_network_artifact, run_search_request,
+        };
+
+        let directory = temporary_directory();
+        let query = "BEGIN IONS\nTITLE=query one\nFEATURE_ID=feature\"1\nPEPMASS=150\n100 10\n101 20\n102 30\n103 40\n104 50\nEND IONS\n";
+        let library = "BEGIN IONS\nTITLE=Compound A\nFEATURE_ID=a\nSMILES=CCO\nPEPMASS=150\n100 10\n101 20\n102 30\n103 40\n104 50\nEND IONS\n";
+        let compute = ComputeParams {
+            metric: SimilarityMetric::LinearCosine,
+            fragment_mz_tolerance: 0.02,
+            mz_power: 0.0,
+            intensity_power: 1.0,
+            top_n_peaks: None,
+        };
+        let network = build_network_artifact(NetworkRequest {
+            source_label: "query.mgf".to_string(),
+            mgf_text: Some(query.to_string()),
+            mgf_path: None,
+            parse: ParseConfig::default(),
+            build: NetworkBuildParams {
+                compute,
+                threshold: 0.1,
+                min_matched_peaks: 1,
+                top_k: 5,
+            },
+        })
+        .unwrap();
+        let search = run_search_request(SearchRequest {
+            query_source_label: "query.mgf".to_string(),
+            query_mgf_text: Some(query.to_string()),
+            query_mgf_path: None,
+            library_source_label: "library.mgf".to_string(),
+            library_mgf_text: Some(library.to_string()),
+            library_mgf_path: None,
+            parse: ParseConfig::default(),
+            search: LibrarySearchParams {
+                compute,
+                precursor_mz_tolerance: 0.1,
+                min_matched_peaks: 1,
+                min_similarity_threshold: 0.0,
+                top_n: 1,
+            },
+            taxonomy: None,
+            query_key: Some(MatcherQueryKey::FeatureId),
+        })
+        .unwrap();
+        assert!(search.tsv.contains("\"feature\"\"1\""), "{}", search.tsv);
+        std::fs::write(
+            directory.0.join("result.toml"),
+            "network = \"network.json\"\nsearch = \"search.json\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            directory.0.join("network.json"),
+            serde_json::to_vec(&network).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            directory.0.join("search.json"),
+            serde_json::to_vec(&search).unwrap(),
+        )
+        .unwrap();
+
+        let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
+        let mut app = super::SpectralApp::new(&creation);
+        app.load_result_directory(&directory.0);
+        assert!(app.error_message.is_none(), "{:?}", app.error_message);
+        let table = &app.node_attributes.as_ref().unwrap().table;
+        let column = |name: &str| {
+            table
+                .columns
+                .iter()
+                .position(|column| column == name)
+                .unwrap()
+        };
+        assert_eq!(table.rows.len(), 1);
+        assert_eq!(table.rows[0][column("query_export_key")], "feature\"1");
+        assert_eq!(table.rows[0][column("hit_rank")], "1");
     }
 }
