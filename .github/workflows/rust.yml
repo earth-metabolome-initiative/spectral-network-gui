@@ -38,7 +38,7 @@ jobs:
           toolchain: stable
       - run: cargo test --locked
 
-  web:
+  clippy:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -48,9 +48,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
+          components: clippy
           targets: wasm32-unknown-unknown
+      - run: cargo clippy --locked --all-targets -- -D warnings
       # The browser build of the library compiles code that the native build leaves out.
-      - run: cargo check --locked --lib --target wasm32-unknown-unknown
+      - run: cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings
 
   docs:
     runs-on: ubuntu-26.04
