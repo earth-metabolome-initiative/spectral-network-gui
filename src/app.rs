@@ -10,19 +10,23 @@ use serde::Deserialize;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 
-use crate::attributes::{AttributeTable, LoadedAttributeTable};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::attributes::AttributeTable;
+use crate::attributes::LoadedAttributeTable;
 use crate::grouped_attributes::GroupAxis;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::grouped_attributes::aggregate_grouped_attributes;
 use crate::io::SpectrumRecord;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::io::{spectrum_record_from_metadata, spectrum_record_from_parts};
 use crate::layout::force_directed_layout;
 use crate::metadata::{LoadedLotusMetadata, TaxonomicRank, short_inchikey};
 use crate::network::{ComponentSelection, SpectralNetwork};
 use crate::pie_palette::PiePalette;
-use crate::render::{GraphViewState, draw_network};
-use spectral_matcher::{NetworkArtifact, SearchArtifact};
-use spectral_matcher::{SearchArtifactResult, SearchQueryKey, SimilarityMetric};
+use crate::render::{GraphViewState, NodePies, NodeStyle, draw_network};
+#[cfg(not(target_arch = "wasm32"))]
+use spectral_matcher::{NetworkArtifact, SearchArtifact, SearchQueryKey};
+use spectral_matcher::{SearchArtifactResult, SimilarityMetric};
 
 const LAYOUT_STOP_EPSILON: f32 = 0.0015;
 const LAYOUT_STOP_STREAK: usize = 15;
@@ -59,6 +63,13 @@ fn read_result_artifact<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T
     serde_json::from_str(&content).map_err(|err| format!("Invalid JSON {}: {err}", path.display()))
 }
 
+#[cfg_attr(
+    target_arch = "wasm32",
+    expect(
+        dead_code,
+        reason = "only the desktop build loads the tables that are matched on these fields"
+    )
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NodeAttrMatchField {
     NodeId,
@@ -252,6 +263,7 @@ struct MirrorSpectrumData<'a> {
 
 pub struct SpectralApp {
     result_directory: Option<String>,
+    #[cfg(not(target_arch = "wasm32"))]
     search_query_node_ids: Vec<usize>,
     hits_by_node: HashMap<usize, Vec<usize>>,
     spectra: Vec<SpectrumRecord>,
@@ -341,6 +353,7 @@ impl SpectralApp {
         let (depict_tx, depict_rx) = mpsc::channel();
         Self {
             result_directory: None,
+            #[cfg(not(target_arch = "wasm32"))]
             search_query_node_ids: Vec::new(),
             hits_by_node: HashMap::new(),
             spectra: Vec::new(),
@@ -792,6 +805,7 @@ impl SpectralApp {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn clear_loaded_result(&mut self) {
         self.network = None;
         self.spectra.clear();
@@ -803,10 +817,7 @@ impl SpectralApp {
         self.pie_values.clear();
         self.pie_palettes.clear();
         self.lotus_metadata = None;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.lotus_load = None;
-        }
+        self.lotus_load = None;
         self.search_query_node_ids.clear();
         self.hits_by_node.clear();
         self.result_directory = None;
@@ -1025,6 +1036,7 @@ impl SpectralApp {
         self.status_message = Some("Peak filter cleared".to_string());
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn apply_network_artifact(&mut self, artifact: NetworkArtifact, spectra: Vec<SpectrumRecord>) {
         self.spectra = spectra;
         self.selected_metric = artifact.build.compute.metric;
@@ -1092,6 +1104,7 @@ impl SpectralApp {
         self.error_message = None;
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn apply_search_artifact(
         &mut self,
         artifact: SearchArtifact,
@@ -2780,8 +2793,7 @@ impl SpectralApp {
             }
         }
 
-        let mut values: Vec<(usize, String)> = Vec::new();
-        values.reserve(visible.len());
+        let mut values: Vec<(usize, String)> = Vec::with_capacity(visible.len());
         for node in &network.nodes {
             if !visible.contains(&node.id) {
                 continue;
@@ -3205,14 +3217,13 @@ impl SpectralApp {
                                     let is_selected = Some(node_id) == self.selected_node_id;
 
                                     row.col(|ui| {
-                                        if let Some(node) = node_by_id.get(&node_id) {
-                                            if ui
+                                        if let Some(node) = node_by_id.get(&node_id)
+                                            && ui
                                                 .link(Self::node_navigation_id(node))
                                                 .on_hover_text("Select and zoom to this node")
                                                 .clicked()
-                                            {
-                                                clicked_node_id = Some(node_id);
-                                            }
+                                        {
+                                            clicked_node_id = Some(node_id);
                                         }
                                     });
                                     for col_idx in 0..column_names.len() {
@@ -3583,16 +3594,16 @@ impl SpectralApp {
                 network,
                 &self.positions,
                 &visible_set,
-                node_coloring.as_ref(),
-                node_radii.as_ref(),
-                self.pie_axis.map(|axis| {
-                    (
-                        &self.pie_values,
+                NodeStyle {
+                    fill_colors: node_coloring.as_ref(),
+                    radii: node_radii.as_ref(),
+                    pies: self.pie_axis.map(|axis| NodePies {
+                        values: &self.pie_values,
                         axis,
-                        self.pie_palettes[axis],
-                        self.pie_axes[axis].categories.len(),
-                    )
-                }),
+                        palette: self.pie_palettes[axis],
+                        categories: self.pie_axes[axis].categories.len(),
+                    }),
+                },
                 &mut self.view_state,
                 selected_ring_ids.as_slice(),
             )
@@ -4422,13 +4433,13 @@ fn selected_structure_taxonomic_metadata(
             continue;
         };
 
-        if normalized == "hittaxonomicsharedrank" || normalized.ends_with("taxonomicsharedrank") {
-            if let Some(candidate_rank) = parse_taxonomic_rank(value) {
-                shared_rank = match shared_rank {
-                    Some(current) if current.score() >= candidate_rank.score() => Some(current),
-                    _ => Some(candidate_rank),
-                };
-            }
+        if (normalized == "hittaxonomicsharedrank" || normalized.ends_with("taxonomicsharedrank"))
+            && let Some(candidate_rank) = parse_taxonomic_rank(value)
+        {
+            shared_rank = match shared_rank {
+                Some(current) if current.score() >= candidate_rank.score() => Some(current),
+                _ => Some(candidate_rank),
+            };
         }
 
         if (normalized == "hittaxonomicscore" || normalized.ends_with("taxonomicscore"))
@@ -4510,21 +4521,20 @@ fn occurrence_matches_reranked_taxon(
     entry: &SelectedStructureEntry,
     occurrence: &crate::metadata::LotusBiosource,
 ) -> bool {
-    if let Some(expected_qid) = entry.matched_taxonomic_organism_qid.as_deref() {
-        if occurrence
+    if let Some(expected_qid) = entry.matched_taxonomic_organism_qid.as_deref()
+        && occurrence
             .organism_wikidata
             .as_deref()
             .and_then(normalize_qid)
             .as_deref()
             == Some(expected_qid)
-        {
-            return true;
-        }
+    {
+        return true;
     }
-    if let Some(expected_name) = entry.matched_taxonomic_organism_name.as_deref() {
-        if occurrence.organism_name == expected_name {
-            return true;
-        }
+    if let Some(expected_name) = entry.matched_taxonomic_organism_name.as_deref()
+        && occurrence.organism_name == expected_name
+    {
+        return true;
     }
     false
 }
@@ -4616,10 +4626,7 @@ fn build_lotus_occurrence_summary(
                 .as_deref()
                 .and_then(normalize_qid),
         };
-        if !taxa
-            .iter()
-            .any(|existing: &LotusOccurrenceTaxon| *existing == taxon)
-        {
+        if !taxa.contains(&taxon) {
             taxa.push(taxon);
         }
     }
@@ -4847,6 +4854,7 @@ fn wikidata_entity_url(qid: &str) -> String {
     )
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn preferred_node_attribute_mapping_for_search_query_key(
     key: SearchQueryKey,
 ) -> Option<(&'static str, NodeAttrMatchField)> {
@@ -4863,6 +4871,7 @@ fn preferred_node_attribute_mapping_for_search_query_key(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn inferred_node_attribute_mapping_for_table(
     table: &AttributeTable,
 ) -> Option<(&'static str, NodeAttrMatchField)> {
@@ -4905,6 +4914,7 @@ fn inferred_node_attribute_mapping_for_table(
     None
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn infer_single_search_query_key_mode(
     table: &AttributeTable,
     query_key_mode_idx: usize,
@@ -4926,6 +4936,7 @@ fn infer_single_search_query_key_mode(
     inferred
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn parse_search_query_key_mode(value: &str) -> Option<SearchQueryKey> {
     match normalized_column_name(value).as_str() {
         "spectrumid" => Some(SearchQueryKey::SpectrumId),
@@ -4978,10 +4989,10 @@ fn default_structure_caption_columns(columns: &[String], smiles_col: Option<usiz
         }
     }
 
-    for (idx, _name) in columns.iter().enumerate() {
+    for (idx, name) in columns.iter().enumerate() {
         if Some(idx) == smiles_col
             || seen.contains(&idx)
-            || !is_structure_annotation_column_useful(&_name)
+            || !is_structure_annotation_column_useful(name)
         {
             continue;
         }
@@ -5849,7 +5860,7 @@ mod tests {
             .shapes
             .iter()
             .filter_map(|clipped| link_position(&clipped.shape, "f1"))
-            .last()
+            .next_back()
             .expect("feature link should be shown even when its node is filtered out");
         for pressed in [true, false] {
             render_table(
@@ -6208,16 +6219,16 @@ mod tests {
                 let egui::Shape::Mesh(mesh) = &clipped.shape else {
                     return false;
                 };
-                let (first, second) =
-                    mesh.indices
-                        .chunks_exact(3)
-                        .fold((0, 0), |(first, second), triangle| {
-                            let color = mesh.vertices[triangle[0] as usize].color;
-                            (
-                                first + usize::from(color == app.pie_palettes[1].color(0, 2)),
-                                second + usize::from(color == app.pie_palettes[1].color(1, 2)),
-                            )
-                        });
+                let (first, second) = mesh.indices.as_chunks::<3>().0.iter().fold(
+                    (0, 0),
+                    |(first, second), triangle| {
+                        let color = mesh.vertices[triangle[0] as usize].color;
+                        (
+                            first + usize::from(color == app.pie_palettes[1].color(0, 2)),
+                            second + usize::from(color == app.pie_palettes[1].color(1, 2)),
+                        )
+                    },
+                );
                 first > 0 && second > first * 2
             }),
             "20:50 group means should give the second category more than twice the pie area"

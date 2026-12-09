@@ -1,6 +1,9 @@
+#[cfg(not(target_arch = "wasm32"))]
 use std::collections::{BTreeSet, HashMap, HashSet};
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::Read;
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Debug)]
 pub struct GroupedAttributeMeans {
     pub columns: Vec<String>,
@@ -12,11 +15,13 @@ pub struct GroupedAttributeMeans {
 pub struct GroupAxis {
     pub name: String,
     pub categories: Vec<String>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub column_indices: Vec<usize>,
 }
 
 /// Aggregate peak areas for each feature and each sample metadata category.
 /// Missing measurements are excluded from the mean; measured zeroes are included.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn aggregate_grouped_attributes(
     quant: impl Read,
     metadata: impl Read,
@@ -115,24 +120,24 @@ pub fn aggregate_grouped_attributes(
     let mut sample_columns = Vec::new();
     let mut seen_sample_columns = HashSet::new();
     for (col, header) in quant_headers.iter().enumerate() {
-        if let Some(filename) = header.strip_suffix(" Peak area") {
-            if let Some(labels) = samples.get(filename) {
-                if !seen_sample_columns.insert(filename) {
-                    return Err(format!(
-                        "duplicate quantification peak area column '{header}'"
-                    ));
-                }
-                let group_indices = labels
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(axis, label)| {
-                        label
-                            .as_ref()
-                            .and_then(|label| category_indices[axis].get(label).copied())
-                    })
-                    .collect::<Vec<_>>();
-                sample_columns.push((col, header.to_string(), group_indices));
+        if let Some(filename) = header.strip_suffix(" Peak area")
+            && let Some(labels) = samples.get(filename)
+        {
+            if !seen_sample_columns.insert(filename) {
+                return Err(format!(
+                    "duplicate quantification peak area column '{header}'"
+                ));
             }
+            let group_indices = labels
+                .iter()
+                .enumerate()
+                .filter_map(|(axis, label)| {
+                    label
+                        .as_ref()
+                        .and_then(|label| category_indices[axis].get(label).copied())
+                })
+                .collect::<Vec<_>>();
+            sample_columns.push((col, header.to_string(), group_indices));
         }
     }
 
@@ -203,6 +208,7 @@ pub fn aggregate_grouped_attributes(
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn optional_unique_header(
     headers: &csv::StringRecord,
     name: &str,
@@ -219,6 +225,7 @@ fn optional_unique_header(
     Ok(first)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn unique_header(headers: &csv::StringRecord, name: &str, source: &str) -> Result<usize, String> {
     optional_unique_header(headers, name, source)?
         .ok_or_else(|| format!("missing {source} header '{name}'"))

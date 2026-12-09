@@ -31,14 +31,31 @@ struct NodeScreenGeom {
     radius: f32,
 }
 
+/// Pie data drawn in place of a node's fill.
+#[derive(Clone, Copy)]
+pub struct NodePies<'a> {
+    /// Values of every axis for each node.
+    pub values: &'a HashMap<usize, Vec<Vec<f64>>>,
+    /// Axis whose values are drawn.
+    pub axis: usize,
+    pub palette: PiePalette,
+    /// Number of categories on the drawn axis.
+    pub categories: usize,
+}
+
+/// Per-node appearance that replaces the defaults of [`draw_network`].
+pub struct NodeStyle<'a> {
+    pub fill_colors: Option<&'a HashMap<usize, Color32>>,
+    pub radii: Option<&'a HashMap<usize, f32>>,
+    pub pies: Option<NodePies<'a>>,
+}
+
 pub fn draw_network(
     ui: &mut Ui,
     network: &SpectralNetwork,
     positions: &HashMap<usize, [f32; 2]>,
     visible: &HashSet<usize>,
-    node_fill_colors: Option<&HashMap<usize, Color32>>,
-    node_radii: Option<&HashMap<usize, f32>>,
-    node_pies: Option<(&HashMap<usize, Vec<Vec<f64>>>, usize, PiePalette, usize)>,
+    node_style: NodeStyle<'_>,
     view_state: &mut GraphViewState,
     selected_node_ids: &[usize],
 ) -> GraphInteraction {
@@ -111,19 +128,25 @@ pub fn draw_network(
             continue;
         }
 
-        let radius = node_radii
+        let radius = node_style
+            .radii
             .and_then(|sizes| sizes.get(&node.id))
             .copied()
             .unwrap_or_else(|| (2.0 + (node.degree as f32).sqrt() * 0.8).clamp(2.5, 10.0));
-        let fill = node_fill_colors
+        let fill = node_style
+            .fill_colors
             .and_then(|colors| colors.get(&node.id))
             .copied()
             .unwrap_or_else(|| component_color(node.component_id));
-        if !node_pies
-            .and_then(|(pies, axis, palette, count)| {
-                pies.get(&node.id)
-                    .and_then(|values| values.get(axis))
-                    .map(|values| paint_pie(&painter, pos, radius, values, palette, count))
+        if !node_style
+            .pies
+            .and_then(|pies| {
+                pies.values
+                    .get(&node.id)
+                    .and_then(|values| values.get(pies.axis))
+                    .map(|values| {
+                        paint_pie(&painter, pos, radius, values, pies.palette, pies.categories)
+                    })
             })
             .unwrap_or(false)
         {
