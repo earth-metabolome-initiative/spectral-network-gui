@@ -20,10 +20,11 @@ use crate::io::SpectrumRecord;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::io::{spectrum_record_from_metadata, spectrum_record_from_parts};
 use crate::layout::force_directed_layout;
-use crate::metadata::{LoadedLotusMetadata, TaxonomicRank, short_inchikey};
+use crate::metadata::LoadedLotusMetadata;
 use crate::network::{ComponentSelection, SpectralNetwork};
 use crate::pie_palette::PiePalette;
 use crate::render::{GraphViewState, NodePies, NodeStyle, draw_network};
+use spectral_matcher::taxonomy::{TaxonomicRank, short_inchikey};
 #[cfg(not(target_arch = "wasm32"))]
 use spectral_matcher::{NetworkArtifact, SearchArtifact, SearchQueryKey};
 use spectral_matcher::{SearchArtifactResult, SimilarityMetric};
@@ -4519,7 +4520,7 @@ fn selected_structure_matched_taxonomic_organism_qid(
 
 fn occurrence_matches_reranked_taxon(
     entry: &SelectedStructureEntry,
-    occurrence: &crate::metadata::LotusBiosource,
+    occurrence: &crate::metadata::LotusOccurrence,
 ) -> bool {
     if let Some(expected_qid) = entry.matched_taxonomic_organism_qid.as_deref()
         && occurrence
@@ -4576,9 +4577,9 @@ fn build_structure_display_groups<'a>(
 
 fn build_lotus_occurrence_summary(
     entry: &SelectedStructureEntry,
-    occurrences: &[crate::metadata::LotusBiosource],
+    occurrences: &[crate::metadata::LotusOccurrence],
 ) -> Option<LotusOccurrenceSummary> {
-    let filtered: Vec<&crate::metadata::LotusBiosource> = occurrences
+    let filtered: Vec<&crate::metadata::LotusOccurrence> = occurrences
         .iter()
         .filter(|occurrence| occurrence_matches_reranked_taxon(entry, occurrence))
         .collect();
@@ -5213,7 +5214,8 @@ mod tests {
         preferred_compound_label_from_row, selected_structure_short_inchikey,
         selected_structure_taxonomic_metadata, visible_node_ids_for_view,
     };
-    use crate::metadata::{LotusBiosource, TaxonomicRank, TaxonomyLineage};
+    use crate::metadata::LotusOccurrence;
+    use spectral_matcher::taxonomy::TaxonomicRank;
 
     fn sample_network(
         nodes: &[(usize, usize, usize)],
@@ -5565,21 +5567,19 @@ mod tests {
             taxonomic_shared_rank: Some(TaxonomicRank::Species),
             ..selected_structure_entry(1, None, "CCO")
         };
-        let matching_occurrence = LotusBiosource {
+        let matching_occurrence = LotusOccurrence {
             compound_name: Some("Withanolide A".to_string()),
             organism_name: "Withania somnifera".to_string(),
             organism_wikidata: Some("http://www.wikidata.org/entity/Q852660".to_string()),
             compound_wikidata: Some("Q27137465".to_string()),
             reference_doi: Some("10.1021/NP200635R".to_string()),
-            lineage: TaxonomyLineage::default(),
         };
-        let other_occurrence = LotusBiosource {
+        let other_occurrence = LotusOccurrence {
             compound_name: Some("Withanolide A".to_string()),
             organism_name: "Physalis longifolia".to_string(),
             organism_wikidata: Some("http://www.wikidata.org/entity/Q123".to_string()),
             compound_wikidata: Some("Q27137465".to_string()),
             reference_doi: Some("10.0000/other".to_string()),
-            lineage: TaxonomyLineage::default(),
         };
 
         assert!(occurrence_matches_reranked_taxon(
@@ -5599,29 +5599,26 @@ mod tests {
             ..selected_structure_entry(1, None, "CCO")
         };
         let occurrences = vec![
-            LotusBiosource {
+            LotusOccurrence {
                 compound_name: Some("Withanolide A".to_string()),
                 organism_name: "Withania somnifera".to_string(),
                 organism_wikidata: Some("Q852660".to_string()),
                 compound_wikidata: Some("Q27137465".to_string()),
                 reference_doi: Some("10.1021/NP200635R".to_string()),
-                lineage: TaxonomyLineage::default(),
             },
-            LotusBiosource {
+            LotusOccurrence {
                 compound_name: Some("Withanolide A".to_string()),
                 organism_name: "Withania somnifera".to_string(),
                 organism_wikidata: Some("http://www.wikidata.org/entity/Q852660".to_string()),
                 compound_wikidata: Some("Q27137465".to_string()),
                 reference_doi: Some("10.1021/NP200635R".to_string()),
-                lineage: TaxonomyLineage::default(),
             },
-            LotusBiosource {
+            LotusOccurrence {
                 compound_name: Some("Withanolide A".to_string()),
                 organism_name: "Physalis longifolia".to_string(),
                 organism_wikidata: Some("Q123".to_string()),
                 compound_wikidata: Some("Q27137465".to_string()),
                 reference_doi: Some("10.0000/other".to_string()),
-                lineage: TaxonomyLineage::default(),
             },
         ];
 
@@ -5644,13 +5641,12 @@ mod tests {
             short_inchikey: Some("ABCDEFGHIJKLMN".to_string()),
             ..selected_structure_entry(1, None, "CCO")
         };
-        let occurrences = vec![LotusBiosource {
+        let occurrences = vec![LotusOccurrence {
             compound_name: None,
             organism_name: "Withania somnifera".to_string(),
             organism_wikidata: Some("Q852660".to_string()),
             compound_wikidata: Some("Q27137465".to_string()),
             reference_doi: None,
-            lineage: TaxonomyLineage::default(),
         }];
 
         let summary = build_lotus_occurrence_summary(&entry, &occurrences).unwrap();
@@ -5664,13 +5660,12 @@ mod tests {
             preferred_compound_label: Some("Very Long IUPAC Name".to_string()),
             ..selected_structure_entry(1, None, "CCO")
         };
-        let occurrences = vec![LotusBiosource {
+        let occurrences = vec![LotusOccurrence {
             compound_name: Some("Withaferin A".to_string()),
             organism_name: "Withania somnifera".to_string(),
             organism_wikidata: Some("Q852660".to_string()),
             compound_wikidata: Some("Q27137465".to_string()),
             reference_doi: Some("10.1021/example".to_string()),
-            lineage: TaxonomyLineage::default(),
         }];
 
         let summary = build_lotus_occurrence_summary(&entry, &occurrences).unwrap();
@@ -6345,7 +6340,15 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert!(app.lotus_metadata.is_some(), "{:?}", app.error_message);
-        assert_eq!(app.lotus_metadata.as_ref().unwrap().stats.rows, 1);
+        assert_eq!(
+            app.lotus_metadata
+                .as_ref()
+                .unwrap()
+                .index
+                .occurrences_for_short_inchikey("ABCDEFGHIJKLMN")
+                .map(<[_]>::len),
+            Some(1)
+        );
 
         std::fs::remove_file(directory.0.join("search.json")).unwrap();
         app.load_result_directory(&directory.0);
